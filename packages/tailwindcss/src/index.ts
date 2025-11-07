@@ -831,6 +831,17 @@ export async function compile(
   let compiledAst = ast
   let compiledCss = css
 
+  // Collect all defined utilities
+  let allDefinedUtilities = new Set<string>()
+  for (let [utility] of api.designSystem.getClassList()) {
+    allDefinedUtilities.add(utility)
+    // Add variants as well
+    let variants = api.designSystem.getVariants()
+    for (let variant of variants) {
+      allDefinedUtilities.add(`${variant.name}:${utility}`)
+    }
+  }
+
   return {
     ...api,
     build(newCandidates) {
@@ -850,6 +861,20 @@ export async function compile(
       return createSourceMap({
         ast: compiledAst,
       })
+    },
+
+    // New feature: Detect unused utilities
+    detectUnusedUtilities(usedCandidates: string[]) {
+      let usedSet = new Set(usedCandidates)
+      let unusedUtilities: string[] = []
+
+      for (let utility of allDefinedUtilities) {
+        if (!usedSet.has(utility)) {
+          unusedUtilities.push(utility)
+        }
+      }
+
+      return unusedUtilities
     },
   }
 }
