@@ -69,6 +69,308 @@ export default function tailwindcss(opts: PluginOptions = {}): Plugin[] {
 
       configureServer(server) {
         servers.push(server)
+        
+        // Add API endpoint for theme configuration updates
+        server.middlewares.use('/__tailwind_theme_config/api', async (req, res) => {
+          if (req.method === 'POST') {
+            try {
+              // Read the request body
+              let body = '';
+              for await (const chunk of req) {
+                body += chunk;
+              }
+              const updates = JSON.parse(body);
+              
+              // Read existing tailwind.config.js file
+              const configPath = path.join(process.cwd(), 'tailwind.config.js');
+              let configContent = await fs.readFile(configPath, 'utf8');
+              
+              // Update the configuration
+              let updatedConfig = configContent;
+              
+              // Handle theme.extend.colors
+              if (updates.theme?.extend?.colors) {
+                for (const [colorName, colorValue] of Object.entries(updates.theme.extend.colors)) {
+                  const colorRegex = new RegExp(`colors:\s*\{([^}]*?)\}`, 'gms');
+                  updatedConfig = updatedConfig.replace(colorRegex, (match, colorsContent) => {
+                    // Check if color already exists
+                    const colorLineRegex = new RegExp(`\s*${colorName}:\s*['"].*?['"],?`, 'gm');
+                    if (colorLineRegex.test(colorsContent)) {
+                      return match.replace(colorLineRegex, `  ${colorName}: '${colorValue}',`);
+                    } else {
+                      // Add new color
+                      return `colors: {
+${colorsContent.trim()}
+  ${colorName}: '${colorValue}',
+}`;
+                    }
+                  });
+                }
+              }
+              
+              // Handle theme.extend.spacing
+              if (updates.theme?.extend?.spacing) {
+                for (const [spacingName, spacingValue] of Object.entries(updates.theme.extend.spacing)) {
+                  const spacingRegex = new RegExp(`spacing:\s*\{([^}]*?)\}`, 'gms');
+                  updatedConfig = updatedConfig.replace(spacingRegex, (match, spacingContent) => {
+                    // Check if spacing already exists
+                    const spacingLineRegex = new RegExp(`\s*${spacingName}:\s*['"].*?['"],?`, 'gm');
+                    if (spacingLineRegex.test(spacingContent)) {
+                      return match.replace(spacingLineRegex, `  ${spacingName}: '${spacingValue}',`);
+                    } else {
+                      // Add new spacing
+                      return `spacing: {
+${spacingContent.trim()}
+  ${spacingName}: '${spacingValue}',
+}`;
+                    }
+                  });
+                }
+              }
+              
+              // Handle theme.extend.fontFamily
+              if (updates.theme?.extend?.fontFamily) {
+                for (const [fontName, fontValue] of Object.entries(updates.theme.extend.fontFamily)) {
+                  const fontFamilyRegex = new RegExp(`fontFamily:\s*\{([^}]*?)\}`, 'gms');
+                  updatedConfig = updatedConfig.replace(fontFamilyRegex, (match, fontFamilyContent) => {
+                    // Check if font already exists
+                    const fontLineRegex = new RegExp(`\s*${fontName}:\s*\[[^\]]*\],?`, 'gm');
+                    if (fontLineRegex.test(fontFamilyContent)) {
+                      return match.replace(fontLineRegex, `  ${fontName}: ['${fontValue.join("', '")}'],`);
+                    } else {
+                      // Add new font
+                      return `fontFamily: {
+${fontFamilyContent.trim()}
+  ${fontName}: ['${fontValue.join("', '")}'],
+}`;
+                    }
+                  });
+                }
+              }
+              
+              // Write back the updated configuration
+              await fs.writeFile(configPath, updatedConfig, 'utf8');
+              
+              // Send response
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true, message: '配置已更新' }));
+              
+            } catch (error) {
+              res.statusCode = 500;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: false, error: error.message }));
+            }
+          } else {
+            res.statusCode = 405;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: false, error: 'Method not allowed' }));
+          }
+        });
+        
+        // Add custom route for theme configuration panel
+        server.middlewares.use('/__tailwind_theme_config', async (req, res) => {
+          res.setHeader('Content-Type', 'text/html')
+          res.end(`
+            <!DOCTYPE html>
+            <html lang="zh-CN">
+            <head>
+              <meta charset="UTF-8">
+              <meta name="viewport" content="width=device-width, initial-scale=1.0">
+              <title>Tailwind CSS 主题配置</title>
+              <script src="https://cdn.tailwindcss.com"></script>
+              <style>
+                .color-swatch { cursor: pointer; transition: transform 0.2s; }
+                .color-swatch:hover { transform: scale(1.1); }
+                .config-section { margin-bottom: 2rem; }
+              </style>
+            </head>
+            <body class="bg-gray-100 min-h-screen">
+              <div class="max-w-7xl mx-auto py-8 px-4">
+                <h1 class="text-3xl font-bold mb-8 text-gray-800">Tailwind CSS 主题配置</h1>
+                
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  <!-- 配置面板 -->
+                  <div class="lg:col-span-2 space-y-6">
+                    <!-- 颜色配置 -->
+                    <div class="bg-white rounded-lg shadow-md p-6 config-section">
+                      <h2 class="text-xl font-semibold mb-4 text-gray-800">颜色配置</h2>
+                      <div class="grid grid-cols-6 gap-3">
+                        <div class="color-swatch p-4 bg-red-500 rounded" onclick="changeColor('primary', '#ef4444')" title="#ef4444"></div>
+                        <div class="color-swatch p-4 bg-blue-500 rounded" onclick="changeColor('primary', '#3b82f6')" title="#3b82f6"></div>
+                        <div class="color-swatch p-4 bg-green-500 rounded" onclick="changeColor('primary', '#10b981')" title="#10b981"></div>
+                        <div class="color-swatch p-4 bg-yellow-500 rounded" onclick="changeColor('primary', '#eab308')" title="#eab308"></div>
+                        <div class="color-swatch p-4 bg-purple-500 rounded" onclick="changeColor('primary', '#8b5cf6')" title="#8b5cf6"></div>
+                        <div class="color-swatch p-4 bg-pink-500 rounded" onclick="changeColor('primary', '#ec4899')" title="#ec4899"></div>
+                      </div>
+                    </div>
+                    
+                    <!-- 间距配置 -->
+                    <div class="bg-white rounded-lg shadow-md p-6 config-section">
+                      <h2 class="text-xl font-semibold mb-4 text-gray-800">间距配置</h2>
+                      <div class="grid grid-cols-5 gap-3">
+                        <button class="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300" onclick="changeSpacing('sm', '0.5rem')">sm (0.5rem)</button>
+                        <button class="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300" onclick="changeSpacing('md', '1rem')">md (1rem)</button>
+                        <button class="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300" onclick="changeSpacing('lg', '1.5rem')">lg (1.5rem)</button>
+                        <button class="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300" onclick="changeSpacing('xl', '2rem')">xl (2rem)</button>
+                        <button class="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300" onclick="changeSpacing('2xl', '3rem')">2xl (3rem)</button>
+                      </div>
+                    </div>
+                    
+                    <!-- 字体配置 -->
+                    <div class="bg-white rounded-lg shadow-md p-6 config-section">
+                      <h2 class="text-xl font-semibold mb-4 text-gray-800">字体配置</h2>
+                      <div class="grid grid-cols-3 gap-3">
+                        <button class="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300" onclick="changeFont('sans', 'Arial, sans-serif')">Arial</button>
+                        <button class="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300" onclick="changeFont('sans', 'Helvetica, sans-serif')">Helvetica</button>
+                        <button class="px-4 py-2 bg-gray-200 rounded hover:bg-gray-300" onclick="changeFont('sans', 'Roboto, sans-serif')">Roboto</button>
+                      </div>
+                    </div>
+                    
+                    <!-- 主题模板 -->
+                    <div class="bg-white rounded-lg shadow-md p-6 config-section">
+                      <h2 class="text-xl font-semibold mb-4 text-gray-800">主题模板</h2>
+                      <div class="grid grid-cols-2 gap-3">
+                        <button class="px-4 py-2 bg-blue-500 text-white rounded hover:bg-blue-600" onclick="loadTemplate('default')">默认模板</button>
+                        <button class="px-4 py-2 bg-purple-500 text-white rounded hover:bg-purple-600" onclick="loadTemplate('dark')">深色模板</button>
+                        <button class="px-4 py-2 bg-green-500 text-white rounded hover:bg-green-600" onclick="loadTemplate('green')">绿色模板</button>
+                        <button class="px-4 py-2 bg-red-500 text-white rounded hover:bg-red-600" onclick="loadTemplate('red')">红色模板</button>
+                      </div>
+                    </div>
+                  </div>
+                  
+                  <!-- 实时预览 -->
+                  <div class="lg:col-span-1">
+                    <div class="bg-white rounded-lg shadow-md p-6 sticky top-8">
+                      <h2 class="text-xl font-semibold mb-4 text-gray-800">实时预览</h2>
+                      <div class="space-y-4">
+                        <div class="p-4 bg-primary rounded text-white">
+                          <h3 class="text-lg font-semibold">主要颜色</h3>
+                          <p>这是使用 primary 颜色的预览</p>
+                        </div>
+                        
+                        <div class="space-y-2">
+                          <div class="flex items-center space-x-4">
+                            <div class="w-1/2 h-8 bg-gray-200 rounded"></div>
+                            <div class="w-1/2 h-8 bg-gray-300 rounded"></div>
+                          </div>
+                          <p class="text-sm text-gray-600">间距预览</p>
+                        </div>
+                        
+                        <div class="font-sans">
+                          <p class="text-lg">这是 sans 字体的预览</p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              
+              <script>
+                async function updateConfig(updates) {
+                  try {
+                    const response = await fetch('/__tailwind_theme_config/api', {
+                      method: 'POST',
+                      headers: {
+                        'Content-Type': 'application/json',
+                      },
+                      body: JSON.stringify(updates),
+                    });
+                    
+                    if (response.ok) {
+                      // 重新加载页面以更新预览
+                      document.documentElement.style.setProperty('--color-primary', updates.theme.extend.colors.primary);
+                      console.log('配置已更新');
+                    }
+                  } catch (error) {
+                    console.error('更新配置失败:', error);
+                  }
+                }
+                
+                function changeColor(name, value) {
+                  updateConfig({
+                    theme: {
+                      extend: {
+                        colors: {
+                          [name]: value
+                        }
+                      }
+                    }
+                  });
+                }
+                
+                function changeSpacing(name, value) {
+                  updateConfig({
+                    theme: {
+                      extend: {
+                        spacing: {
+                          [name]: value
+                        }
+                      }
+                    }
+                  });
+                }
+                
+                function changeFont(name, value) {
+                  updateConfig({
+                    theme: {
+                      extend: {
+                        fontFamily: {
+                          [name]: [value]
+                        }
+                      }
+                    }
+                  });
+                }
+                
+                function loadTemplate(template) {
+                  const templates = {
+                    default: {
+                      theme: {
+                        extend: {
+                          colors: {
+                            primary: '#3b82f6'
+                          }
+                        }
+                      }
+                    },
+                    dark: {
+                      theme: {
+                        extend: {
+                          colors: {
+                            primary: '#8b5cf6',
+                            background: '#1f2937'
+                          }
+                        }
+                      }
+                    },
+                    green: {
+                      theme: {
+                        extend: {
+                          colors: {
+                            primary: '#10b981'
+                          }
+                        }
+                      }
+                    },
+                    red: {
+                      theme: {
+                        extend: {
+                          colors: {
+                            primary: '#ef4444'
+                          }
+                        }
+                      }
+                    }
+                  };
+                  
+                  updateConfig(templates[template]);
+                }
+              </script>
+            </body>
+            </html>
+          `)
+        })
       },
 
       async configResolved(_config) {
